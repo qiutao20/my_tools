@@ -87,7 +87,8 @@ export class PlannerAuth {
 function githubFetch(url, token, options = {}) {
   return fetch(url, {
     ...options,
-    redirect: "error",
+    // Inspect redirects without forwarding the GitHub token to another host.
+    redirect: "manual",
     signal: AbortSignal.timeout(25000),
     headers: {
       Accept: "application/vnd.github+json",
@@ -103,6 +104,7 @@ function githubFailure(response) {
   const status = response.status;
   const retryable = [408, 429, 500, 502, 503, 504].includes(status)
     || (status === 403 && (response.headers.has("Retry-After") || response.headers.get("X-RateLimit-Remaining") === "0"));
+  console.warn("planner-github-response", { status, retryable });
   return error(retryable ? 503 : 502, `GitHub ${status}：请检查同步服务和仓库权限。`);
 }
 
@@ -158,6 +160,7 @@ export default {
     const path = new URL(request.url).pathname;
     const auth = env.AUTH.getByName("daily-program");
     let result;
+    let stage = "session";
     try {
       if ((path === "/session" && ["GET", "POST"].includes(request.method)) || (path === "/logout" && request.method === "POST")) {
         result = await auth.fetch(request);
@@ -165,12 +168,17 @@ export default {
         const session = await auth.fetch("https://auth.internal/session", { headers: { Cookie: request.headers.get("Cookie") || "" } });
         if (!(await session.json()).authenticated) result = error(401, "请先登录或重新登录。");
         else if (!env.GITHUB_TOKEN) result = error(503, "GitHub 同步服务尚未配置。");
-        else result = request.method === "GET" ? await fetchPlan(env.GITHUB_TOKEN) : await savePlan(request, env.GITHUB_TOKEN);
+        else {
+          stage = request.method === "GET" ? "github-read" : "github-write";
+          result = request.method === "GET" ? await fetchPlan(env.GITHUB_TOKEN) : await savePlan(request, env.GITHUB_TOKEN);
+        }
       } else {
         result = error(404, "接口不存在。");
       }
-    } catch {
-      result = error(503, "同步服务暂时无法连接，请稍后重试。");
+    } catch (failure) {
+      const kind = ["TypeError", "SyntaxError", "TimeoutError", "AbortError"].includes(failure?.name) ? failure.name : "Error";
+      console.warn("planner-sync-exception", { stage, kind });
+      result = error(503, stage === "session" ? "同步服务暂时无法验证会话。" : "同步服务暂时无法读取 GitHub 响应。");
     }
     const response = new Response(result.body, { status: result.status, headers: result.headers });
     for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
