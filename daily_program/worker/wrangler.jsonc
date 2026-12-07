@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "daily-program-sync",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "daily-api.qiutao20.online", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "AUTH", "class_name": "PlannerAuth" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlannerAuth"] }]
+}

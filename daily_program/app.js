@@ -1,8 +1,7 @@
 const STORAGE_KEY = "daily-program.weekly-planner.v1";
 const SYNC_CONFIG_KEY = "daily-program.github-sync.v1";
 const ACTIVE_PAGE_KEY = "daily-program.active-page.v1";
-const GITHUB_API_ROOT = "https://api.github.com";
-const GITHUB_API_VERSION = "2022-11-28";
+const SYNC_API_ROOT = "https://daily-api.qiutao20.online";
 const PERIOD_MIN_DAYS = 15;
 const PERIOD_MAX_DAYS = 180;
 const PERIOD_DEFAULT_DAYS = 35;
@@ -34,7 +33,6 @@ const defaultGithubSyncConfig = {
   repo: "private_data",
   branch: "main",
   path: "weekly-planner-data.json",
-  token: "",
   autoPull: true,
   autoPush: false,
   sha: "",
@@ -44,6 +42,8 @@ const defaultGithubSyncConfig = {
 
 let state = loadState();
 let githubSync = loadGithubSyncConfig();
+let syncAuthenticated = false;
+let syncAuthBusy = false;
 let activePlanRange = normalizePlanRange(state.activePlanRange);
 let activeView = "all";
 let activePage = getInitialActivePage();
@@ -143,15 +143,13 @@ const els = {
   dialogIdeaDeadline: document.querySelector("#dialogIdeaDeadline"),
   deleteDialogIdea: document.querySelector("#deleteDialogIdea"),
   closeIdeaDialog: document.querySelector("#closeIdeaDialog"),
-  githubSaveConfigBtn: document.querySelector("#githubSaveConfigBtn"),
+  syncLoginForm: document.querySelector("#syncLoginForm"),
+  syncPassword: document.querySelector("#syncPassword"),
+  syncLoginBtn: document.querySelector("#syncLoginBtn"),
+  syncLogoutBtn: document.querySelector("#syncLogoutBtn"),
+  syncAuthenticatedActions: document.querySelector("#syncAuthenticatedActions"),
   githubPullBtn: document.querySelector("#githubPullBtn"),
   githubPushBtn: document.querySelector("#githubPushBtn"),
-  githubClearBtn: document.querySelector("#githubClearBtn"),
-  githubOwner: document.querySelector("#githubOwner"),
-  githubRepo: document.querySelector("#githubRepo"),
-  githubBranch: document.querySelector("#githubBranch"),
-  githubPath: document.querySelector("#githubPath"),
-  githubToken: document.querySelector("#githubToken"),
   githubAutoPull: document.querySelector("#githubAutoPull"),
   githubAutoPush: document.querySelector("#githubAutoPush"),
   githubStatus: document.querySelector("#githubStatus"),
@@ -193,12 +191,12 @@ initialize();
 
 function initialize() {
   configureMobileQuickPanel();
-  window.addEventListener("online", resumeGithubSync);
+  window.addEventListener("online", restoreSyncSession);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) resumeGithubSync();
+    if (!document.hidden) restoreSyncSession();
   });
   window.setInterval(() => {
-    if (!document.hidden) resumeGithubSync();
+    if (!document.hidden) restoreSyncSession();
   }, 180000);
   bindEvents();
   populateGithubInputs();
@@ -206,7 +204,7 @@ function initialize() {
   activatePage(activePage);
   render();
   restoreGithubMerge();
-  resumeGithubSync();
+  restoreSyncSession();
 }
 
 function setSidebarOpen(open) {
@@ -512,44 +510,20 @@ function bindEvents() {
 
   els.saveData.addEventListener("click", () => pushToGithub());
 
-  [
-    els.githubOwner,
-    els.githubRepo,
-    els.githubBranch,
-    els.githubPath,
-    els.githubToken,
-    els.githubAutoPull,
-    els.githubAutoPush,
-  ].forEach((control) => {
+  [els.githubAutoPull, els.githubAutoPush].forEach((control) => {
     control.addEventListener("change", () => {
       readGithubInputs();
       if (githubSync.dirty) scheduleGithubAutoPush();
     });
   });
 
-  els.githubSaveConfigBtn.addEventListener("click", () => {
-    readGithubInputs();
-    showToast("GitHub 同步配置已保存");
-    if (isGithubConfigured() && githubSync.autoPull) {
-      pullFromGithub({ askBeforeReplace: true });
-    }
+  els.syncLoginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    changeSyncSession(true);
   });
-
+  els.syncLogoutBtn.addEventListener("click", () => changeSyncSession(false));
   els.githubPullBtn.addEventListener("click", () => pullFromGithub());
   els.githubPushBtn.addEventListener("click", () => pushToGithub());
-  els.githubClearBtn.addEventListener("click", () => {
-    const confirmed = window.confirm("确认清除本浏览器保存的 GitHub 配置和 token？计划数据不会被删除。");
-    if (!confirmed) return;
-    window.clearTimeout(githubWriteTimer);
-    githubMergePending = null;
-    githubMergeChoices = {};
-    document.querySelector("#syncConflicts").hidden = true;
-    githubSync = { ...defaultGithubSyncConfig };
-    localStorage.removeItem(SYNC_CONFIG_KEY);
-    populateGithubInputs();
-    clearGithubIssue();
-    updateGithubStatus("已清除 GitHub 同步配置。");
-  });
 
   els.holidayConfigForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2389,15 +2363,24 @@ function loadGithubSyncConfig() {
   try {
     const raw = localStorage.getItem(SYNC_CONFIG_KEY);
     if (!raw) return { ...defaultGithubSyncConfig };
-    const parsed = JSON.parse(raw);
-    return {
+    const { token: oldToken, ...saved } = JSON.parse(raw);
+    const keys = ["owner", "repo", "branch", "path"];
+    const sameTarget = keys.every((key) => (saved[key] || defaultGithubSyncConfig[key]) === defaultGithubSyncConfig[key]);
+    const config = sameTarget ? { ...defaultGithubSyncConfig, ...saved } : {
       ...defaultGithubSyncConfig,
-      ...parsed,
-      owner: parsed.owner || defaultGithubSyncConfig.owner,
-      repo: parsed.repo || defaultGithubSyncConfig.repo,
-      branch: parsed.branch || defaultGithubSyncConfig.branch,
-      path: parsed.path || defaultGithubSyncConfig.path,
+      dirty: Boolean(saved.dirty),
+      autoPull: saved.autoPull ?? defaultGithubSyncConfig.autoPull,
+      autoPush: saved.autoPush ?? defaultGithubSyncConfig.autoPush,
     };
+    for (const key of keys) config[key] = defaultGithubSyncConfig[key];
+    if (oldToken !== undefined || !sameTarget) {
+      if (config.issueKind === "auth") {
+        delete config.issue;
+        delete config.issueKind;
+      }
+      localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
+    }
+    return config;
   } catch {
     return { ...defaultGithubSyncConfig };
   }
@@ -2407,50 +2390,76 @@ function saveGithubSyncConfig() {
   localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(githubSync));
 }
 
-function isGithubConfigured(requireToken = true) {
-  return Boolean(
-    githubSync.owner &&
-      githubSync.repo &&
-      githubSync.branch &&
-      githubSync.path &&
-      (!requireToken || githubSync.token)
-  );
+function isGithubConfigured() {
+  return syncAuthenticated && !syncAuthBusy;
 }
 
 function populateGithubInputs() {
-  els.githubOwner.value = githubSync.owner || "";
-  els.githubRepo.value = githubSync.repo || "";
-  els.githubBranch.value = githubSync.branch || "main";
-  els.githubPath.value = githubSync.path || defaultGithubSyncConfig.path;
-  els.githubToken.value = githubSync.token || "";
   els.githubAutoPull.checked = Boolean(githubSync.autoPull);
   els.githubAutoPush.checked = Boolean(githubSync.autoPush);
 }
 
 function readGithubInputs() {
-  const previousTarget = JSON.stringify([githubSync.owner, githubSync.repo, githubSync.branch, githubSync.path]);
-  const previousToken = githubSync.token;
-  githubSync = {
-    ...githubSync,
-    owner: els.githubOwner.value.trim(),
-    repo: els.githubRepo.value.trim(),
-    branch: els.githubBranch.value.trim() || "main",
-    path: els.githubPath.value.trim() || defaultGithubSyncConfig.path,
-    token: els.githubToken.value.trim(),
-    autoPull: els.githubAutoPull.checked,
-    autoPush: els.githubAutoPush.checked,
-  };
-  const nextTarget = JSON.stringify([githubSync.owner, githubSync.repo, githubSync.branch, githubSync.path]);
-  if (previousTarget !== nextTarget) {
-    githubMergePending = null;
-    githubMergeChoices = {};
-    document.querySelector("#syncConflicts").hidden = true;
-    githubSync.sha = "";
-    githubSync.lastSyncedAt = "";
-    clearGithubIssue();
-  } else if (previousToken !== githubSync.token) clearGithubIssue();
+  githubSync.autoPull = els.githubAutoPull.checked;
+  githubSync.autoPush = els.githubAutoPush.checked;
   saveGithubSyncConfig();
   updateGithubStatus();
+}
+
+function syncFetch(path, options = {}) {
+  return fetch(SYNC_API_ROOT + path, {
+    credentials: "include",
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
+    ...options,
+  });
+}
+
+async function restoreSyncSession() {
+  if (syncAuthBusy || githubRequestInFlight || !["https:", "http:"].includes(location.protocol)) return;
+  syncAuthBusy = true;
+  try {
+    const response = await syncFetch("/session");
+    if (response.ok) {
+      const authenticated = Boolean((await response.json()).authenticated);
+      if (authenticated && !syncAuthenticated && githubIssueKind === "auth") clearGithubIssue();
+      syncAuthenticated = authenticated;
+    }
+  } catch {
+    // Leaving the previous state in place lets an offline browser retry on reconnect.
+  } finally {
+    syncAuthBusy = false;
+    updateGithubStatus();
+  }
+  resumeGithubSync();
+}
+
+async function changeSyncSession(signIn) {
+  if (syncAuthBusy || githubRequestInFlight) return;
+  syncAuthBusy = true;
+  const options = { method: "POST" };
+  if (signIn) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify({ password: els.syncPassword.value });
+  }
+  els.syncPassword.value = "";
+  updateGithubStatus();
+  let message;
+  try {
+    const response = await syncFetch(signIn ? "/session" : "/logout", options);
+    if (!response.ok) throw new Error(await githubErrorMessage(response));
+    syncAuthenticated = Boolean((await response.json()).authenticated);
+    if (githubIssueKind === "auth") clearGithubIssue();
+    message = syncAuthenticated ? "已登录。" : "已退出同步。本机仍保留计划副本。";
+  } catch (error) {
+    message = error instanceof TypeError || error.name === "TimeoutError"
+      ? "无法连接同步服务，请稍后重试。"
+      : error.message;
+  } finally {
+    syncAuthBusy = false;
+    updateGithubStatus(message);
+  }
+  if (signIn && syncAuthenticated) resumeGithubSync();
 }
 
 function saveCustomHoliday() {
@@ -2490,19 +2499,22 @@ function renderHolidayConfig() {
 function updateGithubStatus(message) {
   const lines = [];
   if (message) lines.push(message);
-  if (isGithubConfigured(false)) {
-    lines.push(`目标：${githubSync.owner}/${githubSync.repo}@${githubSync.branch}:${githubSync.path}`);
-    lines.push(githubSync.token ? "Token：已保存在本浏览器" : "Token：未填写；private_data 通常需要 token。");
+  if (syncAuthenticated) {
+    lines.push("已登录 GitHub 同步。");
     lines.push(githubSync.dirty ? "状态：本地有未推送修改" : "状态：本地已保存");
     if (githubSync.lastSyncedAt) {
       lines.push(`上次同步：${new Date(githubSync.lastSyncedAt).toLocaleString("zh-CN")}`);
     }
   } else {
-    lines.push("未配置 GitHub 同步。填写 private_data 的读取/写入 token 后即可拉取或推送。");
+    lines.push("输入同步口令后即可拉取或推送。借用电脑时，请使用无痕窗口，避免在本机留下计划副本。");
   }
   if (githubIssue) lines.unshift(githubIssue);
   els.githubStatus.textContent = lines.join("\n");
-  els.syncIndicator.textContent = githubIssue ? "同步异常 · 查看" : githubRequestInFlight ? "同步中…" : !isGithubConfigured() ? "未配置同步" : githubSync.dirty ? "待同步" : githubSync.lastSyncedAt ? "已同步" : "尚未同步";
+  els.syncLoginForm.hidden = syncAuthenticated;
+  els.syncAuthenticatedActions.hidden = !syncAuthenticated;
+  els.syncLoginBtn.disabled = syncAuthBusy;
+  els.syncLogoutBtn.disabled = syncAuthBusy || githubRequestInFlight;
+  els.syncIndicator.textContent = githubIssue ? "同步异常 · 查看" : githubRequestInFlight ? "同步中…" : !syncAuthenticated ? "登录同步" : githubSync.dirty ? "待同步" : githubSync.lastSyncedAt ? "已同步" : "尚未同步";
   els.syncIndicator.classList.toggle("sync-error", Boolean(githubIssue));
   els.syncNotice.hidden = !githubIssue;
   els.syncNoticeText.textContent = githubIssue;
@@ -2522,7 +2534,7 @@ function setGithubBusy(isBusy) {
     } else if (push && githubSync.dirty) scheduleGithubAutoPush();
     else if (pull && !githubIssue) window.setTimeout(() => pullFromGithub({ auto: true, askBeforeReplace: false }), 0);
   }
-  [els.saveData, els.githubSaveConfigBtn, els.githubPullBtn, els.githubPushBtn, els.githubClearBtn].forEach((button) => {
+  [els.saveData, els.githubPullBtn, els.githubPushBtn].forEach((button) => {
     button.disabled = isBusy;
   });
 }
@@ -2542,28 +2554,6 @@ function scheduleGithubAutoPush() {
   if (githubRequestInFlight) { githubPendingPush = true; return; }
   updateGithubStatus("已记录本地修改，将在 6 秒后自动推送。");
   githubWriteTimer = window.setTimeout(() => pushToGithub({ auto: true }), 6000);
-}
-
-function githubContentApiUrl(includeRef = false) {
-  const owner = encodeURIComponent(githubSync.owner);
-  const repo = encodeURIComponent(githubSync.repo);
-  const path = githubSync.path
-    .replace(/^\/+/, "")
-    .split("/")
-    .filter(Boolean)
-    .map(encodeURIComponent)
-    .join("/");
-  const ref = includeRef ? `?ref=${encodeURIComponent(githubSync.branch)}` : "";
-  return `${GITHUB_API_ROOT}/repos/${owner}/${repo}/contents/${path}${ref}`;
-}
-
-function githubHeaders() {
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": GITHUB_API_VERSION,
-  };
-  if (githubSync.token) headers.Authorization = `Bearer ${githubSync.token}`;
-  return headers;
 }
 
 async function githubErrorMessage(response) {
@@ -2594,46 +2584,31 @@ function base64ToUtf8(value) {
   return new TextDecoder().decode(bytes);
 }
 
+async function requireSyncResponse(response) {
+  if (response.ok) return;
+  if (response.status === 401) {
+    syncAuthenticated = false;
+    throw new Error("登录已过期，请重新登录。");
+  }
+  const message = await githubErrorMessage(response);
+  throw new Error(`同步服务 ${response.status}：${message}`);
+}
+
 async function githubReadContent() {
-  const response = await fetch(githubContentApiUrl(true), { headers: githubHeaders(), cache: "no-store", signal: AbortSignal.timeout(30000) });
+  const response = await syncFetch("/plan");
   if (response.status === 404) return null;
-  if (!response.ok) {
-    throw new Error(`GitHub ${response.status}: ${await githubErrorMessage(response)}`);
-  }
+  await requireSyncResponse(response);
   const payload = await response.json();
-  let encodedContent = payload.content || "";
-  if (!encodedContent && payload.git_url) {
-    const blobResponse = await fetch(payload.git_url, { headers: githubHeaders(), signal: AbortSignal.timeout(30000) });
-    if (!blobResponse.ok) {
-      throw new Error(`GitHub ${blobResponse.status}: ${await githubErrorMessage(blobResponse)}`);
-    }
-    const blobPayload = await blobResponse.json();
-    encodedContent = blobPayload.content || "";
-  }
-  if (!encodedContent) throw new Error("GitHub 返回的数据文件为空或无法读取。");
-  return {
-    sha: payload.sha,
-    text: base64ToUtf8(encodedContent),
-    htmlUrl: payload.html_url || "",
-  };
+  return { sha: payload.sha, text: base64ToUtf8(payload.content) };
 }
 
 async function githubWriteContent(content, sha) {
-  const body = {
-    message: `Update cycle planner ${new Date().toISOString()}`,
-    content: utf8ToBase64(content),
-    branch: githubSync.branch,
-  };
-  if (sha) body.sha = sha;
-  const response = await fetch(githubContentApiUrl(false), {
+  const response = await syncFetch("/plan", {
     method: "PUT",
-    signal: AbortSignal.timeout(30000),
-    headers: { ...githubHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: utf8ToBase64(content), sha }),
   });
-  if (!response.ok) {
-    throw new Error(`GitHub ${response.status}: ${await githubErrorMessage(response)}`);
-  }
+  await requireSyncResponse(response);
   return response.json();
 }
 
@@ -2846,9 +2821,10 @@ function reportGithubIssue(message, kind = "conflict", operation = "push") {
 
 function handleGithubFailure(error, operation) {
   const message = String(error.message || error);
-  const auth = /GitHub (401|403)/.test(message);
+  const auth = /登录已过期|GitHub (401|403)/.test(message);
   const conflict = /GitHub 422/.test(message);
-  const transient = error instanceof TypeError || /timeout|abort|GitHub (408|409|429|5\d\d)/i.test(message);
+  const transient = !auth && !conflict
+    && (error instanceof TypeError || /timeout|abort|(?:GitHub|同步服务) (408|409|429|5\d\d)/i.test(message));
   reportGithubIssue(`${operation === "push" ? "推送" : "拉取"}失败：${message}${transient ? "。将自动重试，本地修改已保留。" : "。请打开同步设置处理，本地数据已保留。"}`, auth ? "auth" : conflict ? "conflict" : transient ? "retry" : "error", operation);
 }
 
@@ -2863,7 +2839,7 @@ async function pullFromGithub(options = {}) {
   if (githubMergePending) { openGithubSyncHelp(); return; }
   if (githubRequestInFlight) { githubPendingPull = true; return; }
   if (!options.auto) readGithubInputs();
-  if (!isGithubConfigured()) { updateGithubStatus("请先填写完整 GitHub 配置和 token。"); return; }
+  if (!isGithubConfigured()) { if (!options.auto) activatePage("sync"); return; }
   setGithubBusy(true);
   try {
     const remote = await githubReadContent();
@@ -2872,7 +2848,10 @@ async function pullFromGithub(options = {}) {
       else reportGithubIssue("远端文件不存在，请在同步设置中推送当前数据创建文件。", "error");
       return;
     }
-    if (!prepareGithubMerge(remote)) return;
+    if (!githubSync.dirty && !localStorage.getItem(STORAGE_KEY)) {
+      const remoteState = normalizeState(JSON.parse(remote.text));
+      acceptGithubMergedState(remoteState, remoteState, remote.sha);
+    } else if (!prepareGithubMerge(remote)) return;
     githubSync.lastSyncedAt = new Date().toISOString();
     saveGithubSyncConfig();
     githubPendingPush = githubSync.dirty && githubSync.autoPush;
@@ -2886,7 +2865,7 @@ async function pushToGithub(options = {}) {
   if (githubMergePending) { openGithubSyncHelp(); return; }
   if (githubRequestInFlight) { githubPendingPush = true; return; }
   if (!options.auto) readGithubInputs();
-  if (!isGithubConfigured()) { updateGithubStatus("请先填写完整 GitHub 配置和 token。"); return; }
+  if (!isGithubConfigured()) { if (!options.auto) activatePage("sync"); return; }
   setGithubBusy(true);
   try {
     const remote = await githubReadContent();

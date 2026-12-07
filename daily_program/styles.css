@@ -1488,8 +1488,31 @@ select:focus {
   margin-bottom: 0;
 }
 
-.sync-token {
-  grid-column: span 2;
+.sync-login {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.sync-login-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sync-login[hidden],
+.sync-actions[hidden] {
+  display: none;
+}
+
+.sync-login-controls input {
+  min-height: 38px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.sync-preferences {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .check-row {
@@ -1871,10 +1894,6 @@ select:focus {
   .sync-actions,
   .sync-grid {
     grid-template-columns: 1fr;
-  }
-
-  .sync-token {
-    grid-column: span 1;
   }
 
   .input-row {

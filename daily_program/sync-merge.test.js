@@ -56,6 +56,8 @@ function context() {
   const c = { state: clone(base), githubSync: { sha: "base", dirty: true, autoPush: true }, githubLocalRevision: 1, githubRequestInFlight: false, githubPendingPush: false, githubPendingPull: false, githubMergePending: null, githubMergeChoices: {}, githubRetryAttempt: 0, githubRetryTimer: 0, githubIssue: "", githubIssueKind: "", PlannerSyncMerge: merge,
     normalizeState: clone, isGithubConfigured: () => true, readGithubInputs() {}, updateGithubStatus() {}, showToast() {}, saveGithubSyncConfig() {}, clearGithubIssue() {}, readGithubMergeStorage: () => ({ baseline: clone(base) }), persistGithubMergePending() {}, renderGithubMergeConflicts() {}, openGithubSyncHelp() {}, setGithubBusy(value) { c.githubRequestInFlight = value; }, acceptGithubMergedState(value, remote, sha) { c.state = clone(value); c.githubLocalRevision++; c.githubSync.sha = sha; c.githubSync.dirty = !merge.equal(value, remote); }, storeGithubBaseline(value) { c.savedBaseline = clone(value); }, githubReadContent: async () => ({ sha: "remote", text: JSON.stringify(base) }), githubWriteContent: async () => ({ content: { sha: "uploaded" } }) };
   vm.createContext(c);
+  c.STORAGE_KEY = "planner";
+  c.localStorage = { getItem: () => "{}" };
   for (const name of ["computeGithubMerge", "prepareGithubMerge", "pushToGithub", "pullFromGithub"]) {
     const start = source.indexOf((name.startsWith("push") || name.startsWith("pull") ? "async " : "") + "function " + name + "(");
     const end = Math.min(...[source.indexOf("\nfunction ", start + 1), source.indexOf("\nasync function ", start + 1)].filter(x => x >= 0));
@@ -82,5 +84,13 @@ function context() {
   c.state.tasks.push({ id: "first", text: "new local data" });
   await c.pushToGithub({ auto: true }); assert(c.githubMergePending);
   assert.equal(c.computeGithubMerge(c.githubMergePending).conflicts[0].path.length, 0);
+  c = context();
+  c.githubSync.dirty = false;
+  c.localStorage.getItem = () => null;
+  c.readGithubMergeStorage = () => ({});
+  c.githubReadContent = async () => ({ sha: "remote", text: JSON.stringify(theirs) });
+  await c.pullFromGithub({ auto: true });
+  assert.deepEqual(c.state, theirs);
+  assert.equal(c.githubMergePending, null);
   console.log("PASS: field merge, new dates, conflicts, stale choices, deletion, ID records, concurrent push/pull, missing baseline");
 })().catch(error => { console.error(error); process.exitCode = 1; });

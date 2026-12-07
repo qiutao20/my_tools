@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>周期计划</title>
-    <link rel="stylesheet" href="styles.css?v=20261004-3" />
+    <link rel="stylesheet" href="styles.css?v=20261207-1" />
   </head>
   <body>
     <div class="app-shell sidebar-collapsed">
@@ -458,15 +458,14 @@
                   <h2 id="syncTitle">GitHub 同步</h2>
                 </div>
               </div>
-              <div class="sync-actions">
-                <button class="ghost-button" id="githubSaveConfigBtn" type="button">
-                  <svg viewBox="0 0 24 24" focusable="false">
-                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
-                    <path d="M17 21v-8H7v8" />
-                    <path d="M7 3v5h8" />
-                  </svg>
-                  保存配置
-                </button>
+              <form id="syncLoginForm" class="sync-login">
+                <label for="syncPassword">同步口令</label>
+                <div class="sync-login-controls">
+                  <input id="syncPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="256" />
+                  <button class="primary-button" id="syncLoginBtn" type="submit">登录</button>
+                </div>
+              </form>
+              <div class="sync-actions" id="syncAuthenticatedActions" hidden>
                 <button class="ghost-button" id="githubPullBtn" type="button">
                   <svg viewBox="0 0 24 24" focusable="false">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -483,29 +482,9 @@
                   </svg>
                   推送
                 </button>
-                <button class="danger-button" id="githubClearBtn" type="button">清除</button>
+                <button class="ghost-button" id="syncLogoutBtn" type="button">退出登录</button>
               </div>
-              <div class="sync-grid">
-                <label>
-                  <span>Owner</span>
-                  <input id="githubOwner" type="text" autocomplete="off" placeholder="qiutao20" />
-                </label>
-                <label>
-                  <span>Repository</span>
-                  <input id="githubRepo" type="text" autocomplete="off" placeholder="private_data" />
-                </label>
-                <label>
-                  <span>Branch</span>
-                  <input id="githubBranch" type="text" autocomplete="off" placeholder="main" />
-                </label>
-                <label>
-                  <span>JSON path</span>
-                  <input id="githubPath" type="text" autocomplete="off" placeholder="weekly-planner-data.json" />
-                </label>
-                <label class="sync-token">
-                  <span>Token</span>
-                  <input id="githubToken" type="password" autocomplete="off" placeholder="Contents read/write token" />
-                </label>
+              <div class="sync-grid sync-preferences">
                 <label class="check-row">
                   <input id="githubAutoPull" type="checkbox" />
                   打开页面后自动拉取
@@ -515,7 +494,7 @@
                   修改后自动推送
                 </label>
               </div>
-              <div id="githubStatus" class="sync-status">未配置 GitHub 同步。</div>
+              <div id="githubStatus" class="sync-status" role="status">未配置 GitHub 同步。</div>
             </section>
 
             <section class="panel sync-panel holiday-config-panel" aria-labelledby="holidayConfigTitle">
@@ -630,6 +609,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="sync-merge.js?v=20261004-1"></script>
     <script src="slot-resize.js?v=20261004-1"></script>
-    <script src="app.js?v=20261004-3"></script>
+    <script src="app.js?v=20261207-1"></script>
   </body>
 </html>
