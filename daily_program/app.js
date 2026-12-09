@@ -67,6 +67,8 @@ let githubIssueKind = githubSync.issueKind || "";
 
 const els = {
   syncIndicator: document.querySelector("#syncIndicator"),
+  syncLoginNotice: document.querySelector("#syncLoginNotice"),
+  syncLoginNoticeButton: document.querySelector("#syncLoginNoticeButton"),
   syncNotice: document.querySelector("#syncNotice"),
   syncNoticeText: document.querySelector("#syncNoticeText"),
   appShell: document.querySelector(".app-shell"),
@@ -217,6 +219,10 @@ function setSidebarOpen(open) {
 function bindEvents() {
   document.querySelector("#syncApplyMerge").addEventListener("click", applyGithubMergeChoices);
   els.syncIndicator.addEventListener("click", openGithubSyncHelp);
+  els.syncLoginNoticeButton.addEventListener("click", () => {
+    activatePage("sync");
+    els.syncPassword.focus();
+  });
   document.querySelector("#syncResolve").addEventListener("click", openGithubSyncHelp);
   document.querySelector("#syncRetry").addEventListener("click", () => {
     if (githubIssueKind === "conflict" || githubIssueKind === "auth") openGithubSyncHelp();
@@ -2511,6 +2517,7 @@ function updateGithubStatus(message) {
   if (githubIssue) lines.unshift(githubIssue);
   els.githubStatus.textContent = lines.join("\n");
   els.syncLoginForm.hidden = syncAuthenticated;
+  els.syncLoginNotice.hidden = syncAuthenticated || !githubSync.dirty;
   els.syncAuthenticatedActions.hidden = !syncAuthenticated;
   els.syncLoginBtn.disabled = syncAuthBusy;
   els.syncLogoutBtn.disabled = syncAuthBusy || githubRequestInFlight;

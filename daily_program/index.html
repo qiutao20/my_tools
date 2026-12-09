@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>周期计划</title>
-    <link rel="stylesheet" href="styles.css?v=20261207-1" />
+    <link rel="stylesheet" href="styles.css?v=20261209-1" />
   </head>
   <body>
     <div class="app-shell sidebar-collapsed">
@@ -129,6 +129,10 @@
             <span id="toggleSidebarLabel">展开工具栏</span>
           </button>
           <button class="ghost-button sync-indicator" id="syncIndicator" type="button" aria-live="polite">尚未同步</button>
+        </div>
+        <div id="syncLoginNotice" class="sync-notice sync-login-notice" hidden>
+          <span role="status">未登录 · 修改仅保存在此浏览器，尚未同步。</span>
+          <button class="ghost-button" id="syncLoginNoticeButton" type="button">登录同步</button>
         </div>
         <div id="syncNotice" class="sync-notice" role="status" hidden>
           <span id="syncNoticeText"></span>
@@ -609,6 +613,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="sync-merge.js?v=20261004-1"></script>
     <script src="slot-resize.js?v=20261004-1"></script>
-    <script src="app.js?v=20261207-1"></script>
+    <script src="app.js?v=20261209-1"></script>
   </body>
 </html>

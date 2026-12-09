@@ -2232,6 +2232,18 @@ select:focus {
 .sync-notice[hidden] { display: none; }
 .sync-notice > div { display: flex; gap: 8px; margin-top: 8px; }
 
+.sync-login-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-color: #c27716;
+  background: #fff3d5;
+  color: #674009;
+  font-weight: 700;
+}
+
 .sync-conflicts { padding: 16px; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .sync-conflicts[hidden] { display: none; }
 .sync-conflict-card { margin-bottom: 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
