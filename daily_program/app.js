@@ -12,6 +12,7 @@ const NOTE_IMAGE_MAX_EDGE = 1400;
 
 const dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 const slotLabels = ["早", "中", "晚"];
+const HALF_SLOT_MAX_LENGTH = 180;
 const priorityLabels = {
   high: "重要",
   normal: "普通",
@@ -657,7 +658,7 @@ function renderHoliday(holiday, plan, dates) {
   els.holidayDateLabel.textContent = `${formatFullDate(dates[0])} 至 ${formatFullDate(dates[dates.length - 1])}`;
   els.holidayReview.value = plan.review;
 
-  renderTasks(plan, dates, els.holidayDayGrid, plan, 7);
+  renderTasks(plan, dates, els.holidayDayGrid, plan, { daysPerRow: 7, splitSlots: true });
   renderIdeas(plan, els.holidayIdeaList);
 }
 
@@ -768,14 +769,14 @@ function renderQuickEntryControls(weekDates, holidayDates) {
   els.taskInput.placeholder = type === "holiday" ? "写下假期要推进的一件事" : "写下要推进的一件事";
 }
 
-function renderTasks(plan, dates, grid, inboxPlan = plan, daysPerRow = 5) {
+function renderTasks(plan, dates, grid, inboxPlan = plan, { daysPerRow = 5, splitSlots = false } = {}) {
   grid.replaceChildren();
 
   for (let rowStart = 0; rowStart < dates.length; rowStart += daysPerRow) {
     const rowDates = dates.slice(rowStart, rowStart + daysPerRow);
     const weekRow = createWeekRow();
     rowDates.forEach((date, offset) => {
-      weekRow.cells.append(createDayColumn(plan, date, rowStart + offset));
+      weekRow.cells.append(createDayColumn(plan, date, rowStart + offset, splitSlots));
     });
     if (rowStart + rowDates.length >= dates.length && rowDates.length < daysPerRow) {
       weekRow.cells.append(createPlanInbox(inboxPlan, dates, daysPerRow - rowDates.length));
@@ -822,7 +823,7 @@ function createTimeMarker() {
   return marker;
 }
 
-function createDayColumn(plan, date, dayIndex) {
+function createDayColumn(plan, date, dayIndex, splitSlots) {
   const column = document.createElement("article");
   column.className = "day-column";
   if (isTodayInBeijing(date)) column.classList.add("today");
@@ -860,17 +861,18 @@ function createDayColumn(plan, date, dayIndex) {
     slotRow.className = "day-slot-row";
     slotRow.dataset.slotLabel = slotLabel;
 
-    const halves = document.createElement("div");
-    halves.className = "day-slot-halves";
-    for (let half = 0; half < 2; half += 1) {
-      // The first three entries retain existing plans; the next three hold lower cells.
+    const group = document.createElement("div");
+    group.className = "day-slot-group";
+    for (let half = 0; half < (splitSlots ? 2 : 1); half += 1) {
       const valueIndex = slotIndex + half * slotLabels.length;
       const slot = document.createElement("textarea");
       slot.className = "day-slot";
       slot.rows = 2;
-      slot.maxLength = 180;
-      slot.setAttribute("aria-label", `${formatWeekday(date)}${slotLabel}${half === 0 ? "上半格" : "下半格"}`);
-      slot.value = values[valueIndex];
+      const halfLabel = splitSlots ? (half === 0 ? "上半格" : "下半格") : "";
+      slot.setAttribute("aria-label", `${formatWeekday(date)}${slotLabel}${halfLabel}`);
+      slot.value = splitSlots ? values[valueIndex] : [values[slotIndex], values[slotIndex + slotLabels.length]].filter(Boolean).join("\n");
+      const maxLength = splitSlots ? HALF_SLOT_MAX_LENGTH : 2 * HALF_SLOT_MAX_LENGTH + 1;
+      slot.maxLength = Math.max(maxLength, slot.value.length);
       slot.dataset.daySlot = String(dayIndex);
       slot.dataset.dateKey = key;
       slot.dataset.slotIndex = String(valueIndex);
@@ -887,9 +889,9 @@ function createDayColumn(plan, date, dayIndex) {
       handle.title = "上下拖动调整高度；双击恢复默认；方向键微调";
       cell.append(slot, handle);
       PlannerSlotResize.applyHeight(slot);
-      halves.append(cell);
+      group.append(cell);
     }
-    slotRow.append(halves);
+    slotRow.append(group);
     slotList.append(slotRow);
   });
 
@@ -1558,11 +1560,14 @@ function deleteIdea(id, type = "plan") {
 }
 
 function updateDaySlot(dayKey, slotIndex, value, type = "plan", dayIndex = -1) {
-  if (!isDateKey(dayKey) || slotIndex < 0 || slotIndex >= slotLabels.length * 2) {
+  const slotCount = slotLabels.length * (type === "plan" ? 1 : 2);
+  if (!isDateKey(dayKey) || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= slotCount) {
     return;
   }
-  const slots = getOrCreateDateSlots(dayKey);
+  const slots = getOrCreateDateSlots(dayKey, getPlanByType(type).daySlots[dayIndex]);
   slots[slotIndex] = value;
+  // An edit in the cycle view saves the combined text once in the shared date slots.
+  if (type === "plan") slots[slotIndex + slotLabels.length] = "";
   trimDateSlots(dayKey);
   updateLegacyPlanSlot(type, dayIndex, slotIndex, value);
   saveState();
@@ -1830,10 +1835,10 @@ function getDateSlotValues(date, fallbackPlan, dayIndex) {
   return normalizeSlotArray(fallbackPlan?.daySlots?.[dayIndex]);
 }
 
-function getOrCreateDateSlots(key) {
+function getOrCreateDateSlots(key, fallbackSlots) {
   if (!state.dateSlots || typeof state.dateSlots !== "object") state.dateSlots = {};
-  if (!Array.isArray(state.dateSlots[key])) state.dateSlots[key] = ["", "", ""];
-  state.dateSlots[key] = normalizeSlotArray(state.dateSlots[key]);
+  const slots = state.dateSlots[key];
+  state.dateSlots[key] = normalizeSlotArray(Array.isArray(slots) ? slots : fallbackSlots);
   return state.dateSlots[key];
 }
 
