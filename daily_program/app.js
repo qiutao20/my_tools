@@ -867,6 +867,7 @@ function createDayColumn(plan, date, dayIndex, splitSlots) {
       const valueIndex = slotIndex + half * slotLabels.length;
       const slot = document.createElement("textarea");
       slot.className = "day-slot";
+      slot.classList.toggle("cycle-day-slot", !splitSlots);
       slot.rows = 2;
       const halfLabel = splitSlots ? (half === 0 ? "上半格" : "下半格") : "";
       slot.setAttribute("aria-label", `${formatWeekday(date)}${slotLabel}${halfLabel}`);

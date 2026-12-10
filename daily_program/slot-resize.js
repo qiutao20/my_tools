@@ -3,6 +3,7 @@
   const MIN_HEIGHT = 48;
   const MAX_HEIGHT = 480;
   const DEFAULT_HEIGHT = 64;
+  const CYCLE_DEFAULT_HEIGHT = DEFAULT_HEIGHT * 1.5;
   const STORAGE_KEY = "daily-program.slot-heights.v1";
   function clampHeight(height) {
     return Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Number(height) || DEFAULT_HEIGHT)));
@@ -23,11 +24,16 @@
     if (handle) handle.setAttribute("aria-valuenow", String(value));
     return value;
   }
-  function persist(slot) {
-    heights[keyFor(slot)] = clampHeight(slot.style.height.replace("px", ""));
-    // Keep the same date/half size in cycle and holiday views.
+  function applyHeight(slot) {
+    const defaultHeight = slot.classList.contains("cycle-day-slot") ? CYCLE_DEFAULT_HEIGHT : DEFAULT_HEIGHT;
+    setHeight(slot, heights[keyFor(slot)] || defaultHeight);
+  }
+  function persist(slot, height) {
+    const key = keyFor(slot);
+    if (height === null) delete heights[key];
+    else heights[key] = clampHeight(height);
     document.querySelectorAll(".day-slot").forEach(other => {
-      if (keyFor(other) === keyFor(slot)) setHeight(other, heights[keyFor(slot)]);
+      if (keyFor(other) === key) applyHeight(other);
     });
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(heights)); } catch { /* Resizing still works if storage is full. */ }
   }
@@ -37,7 +43,7 @@
     const current = drag;
     drag = null;
     current.handle.classList.remove("resizing");
-    persist(current.slot);
+    persist(current.slot, Number.parseFloat(current.slot.style.height));
     if (current.handle.hasPointerCapture(event.pointerId)) current.handle.releasePointerCapture(event.pointerId);
   }
   document.addEventListener("pointerdown", event => {
@@ -64,19 +70,17 @@
     if (!handle || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const slot = handle.closest(".day-slot-cell").querySelector(".day-slot");
-    const height = event.key === "Home" ? DEFAULT_HEIGHT : event.key === "End" ? MAX_HEIGHT : slot.getBoundingClientRect().height + (event.key === "ArrowUp" ? -16 : 16);
-    setHeight(slot, height);
-    persist(slot);
+    const height = event.key === "Home" ? null : event.key === "End" ? MAX_HEIGHT : slot.getBoundingClientRect().height + (event.key === "ArrowUp" ? -16 : 16);
+    persist(slot, height);
   });
   document.addEventListener("dblclick", event => {
     const handle = event.target.closest(".slot-resize-handle");
     if (!handle) return;
     const slot = handle.closest(".day-slot-cell").querySelector(".day-slot");
-    setHeight(slot, DEFAULT_HEIGHT);
-    persist(slot);
+    persist(slot, null);
   });
   root.PlannerSlotResize = {
-    applyHeight(slot) { setHeight(slot, heights[keyFor(slot)] || DEFAULT_HEIGHT); },
+    applyHeight,
     MIN_HEIGHT, MAX_HEIGHT, DEFAULT_HEIGHT
   };
 })(globalThis);
